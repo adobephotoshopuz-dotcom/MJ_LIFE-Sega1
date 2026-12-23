@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+<title>Sega Emulyator</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{width:100%;height:100%;overflow:hidden;background:#000;color:#fff;font-family:system-ui,sans-serif;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
+#app{position:fixed;inset:0}
+#screen{position:absolute;overflow:hidden}
+#screen canvas{display:block}
+#scan{position:absolute;inset:0;pointer-events:none;display:none;background:repeating-linear-gradient(to bottom,transparent 0 50%,rgba(0,0,0,.35) 50% 100%);background-size:100% 4px}
+#pad{position:absolute;inset:0;pointer-events:none;display:none;--o:.55;--s:1}
+.c{position:absolute;pointer-events:auto;touch-action:none;opacity:var(--o);display:flex;align-items:center;justify-content:center;font-weight:700;background:rgba(40,40,40,.75);border:2px solid #ddd;border-radius:50%}
+.c.on{background:#2f7bff}
+#stick{left:calc(env(safe-area-inset-left) + 18px);bottom:calc(env(safe-area-inset-bottom) + 24px);width:calc(150px*var(--s));height:calc(150px*var(--s))}
+#knob{width:42%;height:42%;border-radius:50%;background:#ddd;pointer-events:none}
+#stick.dpad{border:0;background:none;border-radius:0}
+#stick.dpad::before,#stick.dpad::after{content:"";position:absolute;background:#666;border-radius:8px}
+#stick.dpad::before{width:34%;height:100%}
+#stick.dpad::after{height:34%;width:100%}
+#stick.dpad #knob{position:relative;z-index:1;width:28%;height:28%}
+.btn{width:calc(54px*var(--s));height:calc(54px*var(--s));font-size:calc(20px*var(--s))}
+.pill{border-radius:20px;height:34px;padding:0 14px;font-size:13px}
+#menuBtn{top:8px;right:calc(env(safe-area-inset-right) + 10px);width:42px;height:34px;border-radius:10px;font-size:20px}
+.sheet{position:absolute;inset:0;background:rgba(5,8,20,.94);overflow-y:auto;padding:20px;touch-action:pan-y;z-index:5}
+.box{max-width:460px;margin:auto;display:flex;flex-direction:column;gap:10px}
+h1{font-size:22px;text-align:center}
+h2{font-size:14px;color:#8fb4ff;margin-top:8px}
+p{font-size:13px;color:#aab;text-align:center;line-height:1.5}
+button.big,label.big{display:block;width:100%;padding:13px;border:0;border-radius:12px;background:#24304f;color:#fff;font-size:15px;text-align:center}
+button.blue,label.blue{background:#2f7bff}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:14px;min-height:36px}
+.row select,.row input[type=range]{width:52%}
+select{background:#24304f;color:#fff;border:0;border-radius:8px;padding:8px;font-size:14px}
+input[type=checkbox]{width:22px;height:22px}
+.hide{display:none!important}
+#fps{position:absolute;top:8px;left:50%;transform:translateX(-50%);font:12px monospace;background:#0008;padding:2px 8px;border-radius:6px;display:none;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="screen"><canvas id="cv"></canvas><div id="scan"></div></div>
+  <div id="fps"></div>
+
+  <div id="pad">
+    <div id="stick" class="c"><div id="knob"></div></div>
+    <div class="c btn abc" data-k="y">A</div>
+    <div class="c btn abc" data-k="b">B</div>
+    <div class="c btn abc" data-k="a">C</div>
+    <div class="c btn xyz" data-k="l">X</div>
+    <div class="c btn xyz" data-k="x">Y</div>
+    <div class="c btn xyz" data-k="r">Z</div>
+    <div class="c pill" data-k="select" id="mode">MODE</div>
+    <div class="c pill" data-k="start" id="start">START</div>
+    <div class="c pill" id="ff">TEZ ⏩</div>
+    <div class="c" id="menuBtn">☰</div>
+  </div>
+
+  <div id="home" class="sheet"><div class="box">
+    <h1>🎮 Sega Emulyator</h1>
+    <p>Telefoningizdagi o'yin faylini tanlang<br>(.md .gen .bin .smd .sms .gg .zip)</p>
+    <label class="big blue">📂 O'yin tanlash<input id="file" type="file" hidden></label>
+    <button id="play" class="big hide"></button>
+    <button class="big" data-open="settings">⚙️ Sozlamalar</button>
+    <p id="msg"></p>
+  </div></div>
+
+  <div id="menu" class="sheet hide"><div class="box">
+    <h1>Pauza</h1>
+    <button class="big blue" id="resume">▶ Davom etish</button>
+    <button class="big" id="save">💾 Saqlash</button>
+    <button class="big" id="load">📥 Saqlanganni yuklash</button>
+    <button class="big" data-open="settings">⚙️ Sozlamalar</button>
+    <button class="big" id="full">⛶ To'liq ekran</button>
+    <button class="big" id="quit">⏏ Boshqa o'yin</button>
+    <p id="menuMsg"></p>
+  </div></div>
+
+  <div id="settings" class="sheet hide" style="z-index:6"><div class="box">
+    <h1>Sozlamalar</h1>
+    <h2>EKRAN</h2>
+    <label class="row">Ko'rinish<select data-s="view">
+      <option value="wide">Keng ekran (tavsiya)</option>
+      <option value="stretch">To'liq cho'zish</option>
+      <option value="zoom">Kattalashtirib to'ldirish</option>
+      <option value="43">Asl 4:3</option></select></label>
+    <h2>GRAFIKA</h2>
+    <label class="row">Piksellar<select data-s="smooth"><option value="">Tiniq</option><option value="1">Yumshoq</option></select></label>
+    <label class="row">TV filtri<select data-s="ntsc"><option value="disabled">O'chiq</option><option value="rgb">RGB</option><option value="composite">Kompozit</option></select></label>
+    <label class="row">Eski TV chiziqlari<input type="checkbox" data-s="scan"></label>
+    <label class="row">Yorqinlik<input type="range" min="60" max="150" data-s="bright"></label>
+    <label class="row">Kontrast<input type="range" min="60" max="150" data-s="contrast"></label>
+    <label class="row">Rang to'yinganligi<input type="range" min="0" max="200" data-s="sat"></label>
+    <label class="row">Miltillashni kamaytirish<input type="checkbox" data-s="sprites"></label>
+    <label class="row">FPS ko'rsatish<input type="checkbox" data-s="fps"></label>
+    <p>O'yin o'z asl tezligida ishlaydi (NTSC ≈60, PAL ≈50 kadr). 90/120 Hz ekranda ham tezlashib ketmasligi kerak.</p>
+    <h2>BOSHQARUV</h2>
+    <label class="row">Yo'nalish<select data-s="stick"><option value="joy">Joystik</option><option value="dpad">Krestovina</option></select></label>
+    <label class="row">Tugmalar<select data-s="six"><option value="6">6 ta (ABC + XYZ)</option><option value="3">3 ta (ABC)</option></select></label>
+    <label class="row">O'lcham<input type="range" min="70" max="140" data-s="size"></label>
+    <label class="row">Shaffoflik<input type="range" min="15" max="100" data-s="opacity"></label>
+    <label class="row">Tebranish<input type="checkbox" data-s="vibe"></label>
+    <button class="big blue" id="closeSet">✔ Tayyor</button>
+  </div></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/nostalgist@0.23.0/dist/nostalgist.umd.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const DEF = {view:'wide',smooth:'',ntsc:'disabled',scan:false,bright:100,contrast:100,sat:100,sprites:true,fps:false,stick:'joy',six:'6',size:100,opacity:55,vibe:true};
+let S = {...DEF};
+try { S = {...DEF, ...JSON.parse(localStorage.getItem('sega') || '{}')}; } catch {}
+let canvas = document.querySelector('#cv'), emu = null, rom = null, fast = false, bootKey = '', busy = false;
+
+/* ---------- saqlash (IndexedDB) ---------- */
+const dbp = new Promise((ok, no) => {
+  const r = indexedDB.open('sega', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('kv');
+  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+});
+dbp.catch(() => {});
+const db = async (mode, fn) => {
+  const d = await dbp;
+  return new Promise((ok, no) => {
+    const t = d.transaction('kv', mode), r = fn(t.objectStore('kv'));
+    t.oncomplete = () => ok(r.result); t.onerror = () => no(t.error);
+  });
+};
+const dbGet = k => db('readonly', s => s.get(k));
+const dbSet = (k, v) => db('readwrite', s => s.put(v, k));
+
+/* ---------- ekran joylashuvi ---------- */
+function layout() {
+  const W = innerWidth, H = innerHeight, portrait = H > W;
+  const aw = W, ah = portrait ? Math.round(H * .52) : H;   // o'yin uchun joy
+  let w = aw, h = ah;
+  if (portrait && S.view !== '43') h = Math.min(ah, Math.round(aw * (S.view === 'wide' ? 9/16 : 3/4)));
+  if (S.view === '43') { w = Math.min(aw, ah * 4/3); h = w * 3/4; }
+  if (S.view === 'zoom') { const k = Math.max(aw / 4, h / 3); w = k * 4; h = k * 3; }
+  w = Math.round(w); h = Math.round(h);
+  const sc = $('#screen');
+  Object.assign(sc.style, {width:w+'px', height:h+'px', left:Math.round((W-w)/2)+'px',
+    top:(portrait ? (S.view === 'zoom' ? 0 : 50) : Math.round((H-h)/2))+'px',
+    filter:`brightness(${S.bright}%) contrast(${S.contrast}%) saturate(${S.sat}%)`});
+  $('#scan').style.display = S.scan ? 'block' : 'none';
+  canvas.style.width = w+'px'; canvas.style.height = h+'px';
+  if (emu) { const d = Math.min(devicePixelRatio || 1, 2); emu.resize({width:Math.round(w*d), height:Math.round(h*d)}); }
+
+  const pad = $('#pad'), s = S.size / 100;
+  pad.style.setProperty('--o', S.opacity / 100);
+  pad.style.setProperty('--s', s);
+  $('#stick').classList.toggle('dpad', S.stick === 'dpad');
+  const place = (el, r, b) => Object.assign(el.style, {right:`calc(env(safe-area-inset-right) + ${r}px)`, bottom:`calc(env(safe-area-inset-bottom) + ${b}px)`});
+  $$('.abc').forEach((el, i) => place(el, 16 + (2-i)*62*s, 26 + i*14*s));
+  $$('.xyz').forEach((el, i) => { el.classList.toggle('hide', S.six === '3'); place(el, 16 + (2-i)*62*s, 92*s + 26 + i*14*s); });
+  const mid = (el, dx) => Object.assign(el.style, {left:`calc(50% + ${dx}px)`, bottom:'calc(env(safe-area-inset-bottom) + 6px)'});
+  mid($('#mode'), -125); mid($('#start'), -38); mid($('#ff'), 56);
+  $('#fps').style.display = S.fps && emu ? 'block' : 'none';
+}
+addEventListener('resize', layout);
+
+/* ---------- boshqaruv ---------- */
+const held = new Set();
+function press(k, on) {
+  if (!emu || held.has(k) === on) return;
+  if (on) { held.add(k); emu.pressDown(k); if (S.vibe) navigator.vibrate?.(12); }
+  else { held.delete(k); emu.pressUp(k); }
+}
+const releaseAll = () => { [...held].forEach(k => press(k, false)); $$('.c.on').forEach(e => e.id !== 'ff' && e.classList.remove('on')); $('#knob').style.transform = ''; };
+
+/* A/B/C: barmoqni bir tugmadan ikkinchisiga surish ham ishlaydi */
+const fingers = new Map();
+function updateButtons() {
+  const down = new Set();
+  fingers.forEach(p => { const el = document.elementFromPoint(p.x, p.y)?.closest('[data-k]'); if (el) down.add(el); });
+  $$('[data-k]').forEach(el => { const on = down.has(el); el.classList.toggle('on', on); press(el.dataset.k, on); });
+}
+$$('[data-k]').forEach(el => {
+  el.addEventListener('pointerdown', e => { e.preventDefault(); el.setPointerCapture(e.pointerId); fingers.set(e.pointerId, {x:e.clientX, y:e.clientY}); updateButtons(); });
+  el.addEventListener('pointermove', e => { if (fingers.has(e.pointerId)) { fingers.set(e.pointerId, {x:e.clientX, y:e.clientY}); updateButtons(); } });
+  ['pointerup','pointercancel','lostpointercapture'].forEach(t => el.addEventListener(t, e => { if (fingers.delete(e.pointerId)) updateButtons(); }));
+});
+
+const stick = $('#stick'); let sid = null;
+function steer(e) {
+  const r = stick.getBoundingClientRect(), R = r.width / 2;
+  let x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R;
+  const len = Math.hypot(x, y); if (len > 1) { x /= len; y /= len; }
+  const live = len > .22, T = .38; // 8 yo'nalish
+  press('left', live && x/Math.min(len,1) < -T); press('right', live && x/Math.min(len,1) > T);
+  press('up', live && y/Math.min(len,1) < -T);   press('down', live && y/Math.min(len,1) > T);
+  $('#knob').style.transform = `translate(${x*R*.6}px,${y*R*.6}px)`;
+}
+stick.addEventListener('pointerdown', e => { e.preventDefault(); sid = e.pointerId; stick.setPointerCapture(sid); steer(e); });
+stick.addEventListener('pointermove', e => { if (e.pointerId === sid) steer(e); });
+['pointerup','pointercancel','lostpointercapture'].forEach(t => stick.addEventListener(t, e => {
+  if (e.pointerId !== sid) return; sid = null;
+  ['left','right','up','down'].forEach(k => press(k, false)); $('#knob').style.transform = '';
+}));
+
+function setFast(on) {
+  if (!emu || fast === on) return;
+  fast = on; emu.sendCommand('FAST_FORWARD'); $('#ff').classList.toggle('on', on);
+}
+$('#ff').addEventListener('pointerdown', e => { e.preventDefault(); setFast(!fast); });
+document.addEventListener('contextmenu', e => e.preventDefault());
+
+/* ---------- emulyator ---------- */
+const coreKey = () => [S.view === 'wide', S.smooth, S.ntsc, S.sprites].join();
+
+async function boot(state) {
+  const core = S.view === 'wide' ? 'genesis_plus_gx_wide' : 'genesis_plus_gx';
+  const opt = {};
+  opt[core + '_no_sprite_limit'] = S.sprites ? 'enabled' : 'disabled';
+  opt[core + '_blargg_ntsc_filter'] = S.ntsc;
+  if (core.endsWith('wide')) opt[core + '_h40_extra_columns'] = '10';
+  layout();
+  emu = await Nostalgist.launch({
+    element: canvas,
+    core,
+    rom: {fileName: rom.name, fileContent: rom.data},
+    state,
+    style: {position:'static', width:$('#screen').style.width, height:$('#screen').style.height, backgroundColor:'#000', zIndex:'0'},
+    respondToGlobalEvents: false,
+    retroarchCoreConfig: opt,
+    retroarchConfig: {
+      video_smooth: !!S.smooth,
+      video_force_aspect: false,
+      aspect_ratio_index: 24,        // "Full": rasm butun maydonni to'ldiradi
+      video_scale_integer: false,
+      vrr_runloop_enable: true,      // 90/120 Hz ekranda o'yin tezlashmasin
+      menu_enable_widgets: false,
+      video_font_enable: false,
+    },
+  });
+  bootKey = coreKey();
+  layout();
+}
+
+async function stop() {
+  releaseAll(); setFast(false);
+  if (!emu) return;
+  emu.exit({removeCanvas:false}); emu = null;
+  // yangi toza canvas
+  const c = document.createElement('canvas'); canvas.replaceWith(c); canvas = c;
+}
+
+const show = id => ['home','menu','settings'].forEach(s => $('#'+s).classList.toggle('hide', s !== id));
+
+async function fullscreen() {
+  try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen({navigationUI:'hide'}); } catch {}
+  try { await screen.orientation.lock('landscape'); } catch {}
+  try { await navigator.wakeLock?.request('screen'); } catch {}
+}
+
+async function start() {
+  if (busy || !rom) return; busy = true;
+  fullscreen();
+  $('#msg').textContent = 'Yuklanmoqda… (birinchi marta internet kerak)';
+  try {
+    await stop(); await boot();
+    show(null); $('#pad').style.display = 'block'; $('#msg').textContent = '';
+  } catch (e) {
+    console.error(e); await stop();
+    $('#msg').textContent = 'Xato: ' + e.message;
+  }
+  busy = false;
+}
+
+function offer() {
+  $('#play').textContent = '▶ Boshlash: ' + rom.name;
+  $('#play').classList.remove('hide');
+}
+$('#file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  rom = {name:f.name, data:f}; offer();
+  $('#msg').textContent = '';
+  dbSet('rom', rom).catch(() => {});
+};
+dbGet('rom').then(r => { if (r && !rom) { rom = r; offer(); } }).catch(() => {});
+$('#play').onclick = start;
+
+function openMenu() {
+  if (!emu || busy) return;
+  releaseAll(); setFast(false); emu.pause(); $('#menuMsg').textContent = ''; show('menu');
+}
+function resume() { show(null); emu?.resume(); }
+$('#menuBtn').onclick = openMenu;
+$('#resume').onclick = () => { fullscreen(); resume(); };
+$('#full').onclick = fullscreen;
+document.addEventListener('visibilitychange', () => { if (document.hidden && $('#settings').classList.contains('hide') && $('#menu').classList.contains('hide')) openMenu(); });
+
+$('#save').onclick = async () => {
+  try {
+    emu.resume(); const {state} = await emu.saveState(); emu.pause();
+    await dbSet('state:' + rom.name, state);
+    $('#menuMsg').textContent = '✅ Saqlandi';
+  } catch (e) { emu.pause(); $('#menuMsg').textContent = 'Saqlanmadi: ' + e.message; }
+};
+$('#load').onclick = async () => {
+  try {
+    const st = await dbGet('state:' + rom.name);
+    if (!st) return $('#menuMsg').textContent = 'Saqlangan o\'yin yo\'q';
+    resume(); await emu.loadState(st);
+  } catch (e) { $('#menuMsg').textContent = 'Yuklanmadi: ' + e.message; }
+};
+$('#quit').onclick = async () => { await stop(); $('#pad').style.display = 'none'; $('#msg').textContent = ''; layout(); show('home'); };
+
+/* ---------- sozlamalar ---------- */
+let back = 'home';
+$$('[data-open]').forEach(b => b.onclick = () => { back = emu ? 'menu' : 'home'; show('settings'); });
+$$('[data-s]').forEach(el => {
+  const k = el.dataset.s, check = el.type === 'checkbox';
+  if (check) el.checked = S[k]; else el.value = S[k];
+  el.oninput = () => {
+    S[k] = check ? el.checked : el.type === 'range' ? +el.value : el.value;
+    try { localStorage.setItem('sega', JSON.stringify(S)); } catch {}
+    layout();
+  };
+});
+$('#closeSet').onclick = async () => {
+  if (busy) return;
+  if (emu && coreKey() !== bootKey) {   // yadro sozlamasi o'zgardi: joyini saqlab qayta ishga tushirish
+    busy = true; $('#closeSet').textContent = 'Qo\'llanmoqda…';
+    try {
+      emu.resume(); const {state} = await emu.saveState();
+      await stop(); await boot(state);
+      back = null;
+    } catch (e) {
+      console.error(e); await stop(); $('#pad').style.display = 'none'; back = 'home';
+      $('#msg').textContent = 'Xato: ' + e.message;
+    }
+    busy = false; $('#closeSet').textContent = '✔ Tayyor';
+  }
+  show(back);
+};
+
+/* ekrandagi FPS = brauzerning kadr yangilanishi */
+let n = 0, t0 = performance.now();
+(function tick(t) {
+  n++;
+  if (t - t0 >= 1000) { $('#fps').textContent = 'Ekran: ' + Math.round(n * 1000 / (t - t0)) + ' Hz'; n = 0; t0 = t; }
+  requestAnimationFrame(tick);
+})(t0);
+layout();
+</script>
+</body>
+</html>
